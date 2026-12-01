@@ -58,7 +58,7 @@ so that a small fixture with an uncovered branch or two need not clear the same 
 
 There is little room left above that floor, and the remainder is not a to-do list. Partial-start
 cleanup is exercised by `FailedStartTest`, and `ValkeyCluster`'s port-search exhaustion and
-teardown failure paths by `ValkeyClusterTest`; what the suite still does not reach is mostly
+teardown failure paths by `ValkeyClusterUnitTest`; what the suite still does not reach is mostly
 `ValkeyReplication`'s `close()` `catch` blocks that log and carry on, where reaching them means
 making a container or client fail on demand rather than testing anything Valkey does.
 
@@ -122,14 +122,18 @@ to a test JVM on the host. `ValkeyCluster`'s class comment has the long version,
 
 Pick the fixture the behaviour needs, then pick a lifecycle:
 
-- **One version is enough.** Hold the fixture in a `static` field annotated
-  `@RegisterExtension` and leave the lifecycle to JUnit. `StandaloneCommandsTest` is the short
-  example.
-- **The behaviour is a reply format, or anything a major release could change.** Make the class
-  `@ParameterizedClass` over `ValkeyImage.SUPPORTED_VERSIONS` and drive the fixture from
+- **Cluster tests.** Annotate the class with `@ValkeyClusterTest` (backed by JUnit's
+  `@ClassTemplate` and `ValkeyClusterExtension`). Leave `versions` empty for the default image
+  (`ClusterExtensionTest`) or list `ValkeyVersion` values to run once per version (`ClusterTest`),
+  and accept `ValkeyCluster` and `DockerImageName` as constructor or test-method parameters.
+- **Replication / standalone tests (one version).** Hold `ValkeyReplication` in a `static` field
+  annotated `@RegisterExtension` and leave the lifecycle to JUnit. `StandaloneCommandsTest` is the
+  short example.
+- **Replication tests across versions.** Make the class `@ParameterizedClass` over
+  `ValkeyImage.SUPPORTED_VERSIONS` and drive `ValkeyReplication` from
   `@BeforeParameterizedClassInvocation` / `@AfterParameterizedClassInvocation`, as `ReplicationTest`
-  and `ClusterTest` do. A static `@RegisterExtension` field cannot work here: it is set up once,
-  before any invocation and so before any image exists.
+  does. A static `@RegisterExtension` field cannot work here: it is set up once, before any
+  invocation and so before any image exists.
 
 Parameterize over the class rather than over each `@Test` — a `@ParameterizedTest` would rebuild
 the topology for every method, and forming a cluster costs seconds.

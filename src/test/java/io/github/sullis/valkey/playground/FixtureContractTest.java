@@ -68,8 +68,9 @@ public class FixtureContractTest {
 
   /**
    * A cluster that was declared and never started still has to tear down, and twice: a caller that
-   * drives the lifecycle itself -- {@link ClusterTest} -- closes unconditionally in a hook that
-   * runs even when the start threw, and a start that fails partway has already closed itself.
+   * drives the lifecycle itself -- such as {@link FailedStartTest} -- closes unconditionally in a
+   * {@code finally} block that runs even when the start threw, and a start that fails partway has
+   * already closed itself.
    */
   @Test
   void aClusterThatNeverStartedClosesQuietly() {

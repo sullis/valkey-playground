@@ -3,13 +3,7 @@ package io.github.sullis.valkey.playground;
 import glide.api.GlideClusterClient;
 import glide.api.models.ClusterValue;
 import glide.api.models.configuration.RequestRoutingConfiguration.ByAddressRoute;
-import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.AfterParameterizedClassInvocation;
-import org.junit.jupiter.params.BeforeParameterizedClassInvocation;
-import org.junit.jupiter.params.Parameter;
-import org.junit.jupiter.params.ParameterizedClass;
-import org.junit.jupiter.params.provider.FieldSource;
 import org.testcontainers.utility.DockerImageName;
 
 import static glide.api.models.configuration.RequestRoutingConfiguration.SimpleMultiNodeRoute.ALL_NODES;
@@ -19,48 +13,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Cluster-mode behaviour: how a client finds the nodes, and where a key ends up. Run once per
- * supported Valkey major, for the same reason {@link ReplicationTest} is: the {@code CLUSTER INFO}
- * field names and the slot split asserted on below are a protocol surface, and a major release is
- * where one would change.
- *
- * <p>Parameterized over the class rather than per test method: a {@code @ParameterizedTest} would
- * form a fresh three-node cluster for every method, and forming one costs seconds. The servers
- * cannot be a static {@code @RegisterExtension} field either -- a static extension field is set
- * up once, before any invocation and so before any image -- which is why the two hooks below drive
- * the lifecycle.
+ * supported Valkey version via {@link ValkeyClusterTest}, for the same reason
+ * {@link ReplicationTest} is parameterized: the {@code CLUSTER INFO} field names and the slot split
+ * asserted on below are a protocol surface, and a major release is where one would change.
  */
-@ParameterizedClass(name = "{0}")
-@FieldSource("IMAGES")
+@ValkeyClusterTest(
+    shards = ClusterTest.NUM_SHARDS,
+    versions = {ValkeyVersion.VALKEY_8, ValkeyVersion.VALKEY_9_1, ValkeyVersion.VALKEY_9_2})
 public class ClusterTest {
-  private static final int NUM_SHARDS = 3;
+  static final int NUM_SHARDS = 3;
 
-  static final List<DockerImageName> IMAGES = ValkeyImage.SUPPORTED_VERSIONS;
+  private final ValkeyCluster cluster;
+  private final DockerImageName image;
 
-  /**
-   * The image this invocation runs. Declaring it is what makes the class parameterized at all --
-   * without a constructor parameter or a {@code @Parameter} field, JUnit does not consider the
-   * class to take an argument and refuses to inject one into the hooks below.
-   */
-  @Parameter
-  DockerImageName image;
-
-  private static ValkeyCluster cluster;
-
-  @BeforeParameterizedClassInvocation
-  static void startCluster(final DockerImageName image) throws Exception {
-    cluster = ValkeyCluster.withShards(NUM_SHARDS).onImage(image);
-    cluster.start();
-  }
-
-  @AfterParameterizedClassInvocation(injectArguments = false)
-  static void stopCluster() {
-    // Runs even when startCluster threw, which is why this tolerates a cluster that was never
-    // assigned; one that was assigned and then failed partway has closed itself already, and
-    // ValkeyCluster.close() is a no-op the second time.
-    if (cluster != null) {
-      cluster.close();
-      cluster = null;
-    }
+  ClusterTest(final ValkeyCluster cluster, final DockerImageName image) {
+    this.cluster = cluster;
+    this.image = image;
   }
 
   /**
@@ -80,8 +48,8 @@ public class ClusterTest {
 
   /**
    * That the nodes really are the version this invocation asked for. Without this the matrix looks
-   * like it covers two majors whether or not it does: a tag that has moved, or one image silently
-   * pulled for the other, would leave every assertion below passing twice on one version.
+   * like it covers multiple releases whether or not it does: a tag that has moved, or one image
+   * silently pulled for another, would leave every assertion below passing on one version.
    */
   @Test
   void theNodesRunTheVersionUnderTest() throws Exception {
