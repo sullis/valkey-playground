@@ -73,7 +73,7 @@
     <dependency>
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
-      <version>4.3.0</version>
+      <version>4.4.0</version>
     </dependency>
     <dependency>
       <!-- The classifier-less artifact bundles the native library for every platform. The
