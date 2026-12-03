@@ -51,9 +51,9 @@ Because surefire forks, the agent writes one execution file per fork to `target/
 folds into `target/jacoco.exec` before the report runs. Eight JVMs appending to a single shared
 file would race.
 
-A `check` execution then fails the build under **95% instruction coverage** over the bundle
-(`jacoco.minimum.coverage` in the pom). Instructions rather than branches: fixture branch coverage
-is mostly error paths a passing run never takes. One bundle-wide rule rather than a per-class one,
+A `check` execution then fails the build under a minimum **instruction coverage** over the bundle
+(`jacoco.minimum.coverage` in the pom, 95% at the time of writing). Instructions rather than
+branches: fixture branch coverage is mostly error paths a passing run never takes. One bundle-wide rule rather than a per-class one,
 so that a small fixture with an uncovered branch or two need not clear the same bar as the tree.
 
 There is little room left above that floor, and the remainder is not a to-do list. Partial-start
@@ -80,16 +80,17 @@ mvn -ntp test -Dtest=ClusterTest -Djacoco.check.skip=true
 | `ClusterTest` | three shards | every node runs the version under test; a client discovers every node from a single seed address; every node agrees the slots are covered; a key lands only on the shard owning its slot |
 | `AzAffinityTest` | primary + two replicas, three zones | each node reports the zone it was started in; `AZ_AFFINITY` reads only from the replica in the client's zone and falls back to the other replicas when there is none; writes still go to the primary; only `AZ_AFFINITY_REPLICAS_AND_PRIMARY` will read from a primary sharing the client's zone |
 
-`ReplicationTest` and `ClusterTest` run once per supported Valkey release — 8.1, 9.1 and 9.2 today, pinned to
-exact patches in `ValkeyImage` — because the reply formats they assert on (`role:master`,
-`connected_slaves`, `CLUSTER INFO` fields) are a protocol surface, and a major release is the place
-to change one. A pin is a patch rather than a floating `8` or `latest` so that a run either
+`ReplicationTest` and `ClusterTest` run once per supported Valkey release — the list in
+`ValkeyImage.SUPPORTED_VERSIONS`, which is the source of truth, pinned to exact patches — because
+the reply formats they assert on (`role:master`, `connected_slaves`, `CLUSTER INFO` fields) are a
+protocol surface, and a major release is the place to change one. A pin is a patch rather than a floating `8` or `latest` so that a run either
 reproduces or is not evidence of anything. The unparameterized tests run
 `ValkeyImage.DEFAULT_VALKEY_IMAGE`, the newest supported release.
 
 ## Fixtures
 
-Two Testcontainers fixtures stand up every topology in the table above:
+Two Testcontainers fixture classes, `ValkeyReplication` and `ValkeyCluster`, stand up every topology in
+the table above:
 
 - `ValkeyReplication.withReplicas(n)` — a primary and `n` replicas, one container each, with a
   barrier that waits for the replication link before a test runs. `withReplicas(0)` is how the
@@ -106,9 +107,10 @@ Two Testcontainers fixtures stand up every topology in the table above:
   barrier that waits for slot coverage. `n` is at least 3, because Valkey itself will not form a
   cluster with fewer primaries.
 
-Both default to `ValkeyImage.DEFAULT_VALKEY_IMAGE`, and both can be put on a version a test names,
-though they say so differently: `ValkeyReplication.withImage(image, n)` is a second factory, while
-a cluster takes the modifier `ValkeyCluster.withShards(n).onImage(image)`, so that every cluster is
+Every factory defaults to `ValkeyImage.DEFAULT_VALKEY_IMAGE`. Only two can be put on a version a
+test names, and they say so differently: `ValkeyReplication.withImage(image, n)` is a separate
+factory (there is no image-taking variant of `withPassword` or `withAvailabilityZones`), while a
+cluster takes the modifier `ValkeyCluster.withShards(n).onImage(image)`, so that every cluster is
 declared the one way. The image has to be a Valkey image or a rebuild of one: the fixtures run
 `valkey-server` by name, shell out to `valkey-cli`, and wait on Valkey's own readiness log line, so
 a Redis image surfaces as a startup timeout rather than as a clear error.
@@ -117,10 +119,18 @@ Unlike the replication fixture, a cluster runs all of its nodes in **one** conta
 `127.0.0.1` on ports published one-to-one to the host and drawn consecutively from a random base
 between 20000 and 32000 — below where Linux starts handing out ephemeral ports, so that nothing
 else on the machine is being offered the same ones. A cluster client is given seed addresses but
-then connects to the ones the
-cluster *advertises*, and loopback is the only address that means the same thing to a peer node and
-to a test JVM on the host. `ValkeyCluster`'s class comment has the long version, including why
+then connects to the ones the cluster *advertises*, and loopback is the only address that means
+the same thing to a peer node and to a test JVM on the host. `ValkeyCluster`'s class comment has the long version, including why
 `--cluster-announce-ip` does not rescue a container-per-node shape.
+
+## Project layout
+
+- `src/main/java/io/github/sullis/valkey/playground/` — the fixtures (`ValkeyReplication`,
+  `ValkeyCluster`), the pinned image list (`ValkeyImage`) and `Futures`.
+- `src/test/java/io/github/sullis/valkey/playground/` — the tests in the table above, plus tests of
+  the fixtures themselves (`FailedStartTest`, `ValkeyClusterTest`, `ClusterExtensionTest`,
+  `FixtureContractTest`), which are why the coverage floor holds.
+- `AGENTS.md` — conventions for AI coding tools and contributors: testing, code style, commits.
 
 ## Adding a test
 
