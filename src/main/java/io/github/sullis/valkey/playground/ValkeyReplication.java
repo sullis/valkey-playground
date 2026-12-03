@@ -4,6 +4,7 @@ import glide.api.GlideClient;
 import glide.api.models.configuration.BackoffStrategy;
 import glide.api.models.configuration.GlideClientConfiguration;
 import glide.api.models.configuration.NodeAddress;
+import glide.api.models.configuration.ServerCredentials;
 import glide.api.models.configuration.ReadFrom;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -77,6 +78,13 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
    */
   private final List<String> availabilityZones;
 
+  /**
+   * The password every node requires, or null for nodes that accept anyone. It is both
+   * {@code requirepass} on each node and {@code masterauth} on each replica, so that replication
+   * keeps working once the primary stops accepting unauthenticated connections.
+   */
+  private final @Nullable String password;
+
   private final Network network = Network.newNetwork();
 
   /**
@@ -111,8 +119,9 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
   private boolean closed;
 
   private ValkeyReplication(final DockerImageName image, final int numReplicas,
-      final List<String> availabilityZones) {
+      final List<String> availabilityZones, final @Nullable String password) {
     this.image = image;
+    this.password = password;
     this.numReplicas = numReplicas;
     this.availabilityZones = availabilityZones;
   }
@@ -122,7 +131,20 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
    * {@link #beforeAll}.
    */
   static ValkeyReplication withReplicas(final int numReplicas) {
-    return new ValkeyReplication(ValkeyImage.DEFAULT_VALKEY_IMAGE, numReplicas, List.of());
+    return new ValkeyReplication(ValkeyImage.DEFAULT_VALKEY_IMAGE, numReplicas, List.of(), null);
+  }
+
+  /**
+   * Declares servers that all require {@code password}, with {@code numReplicas} replicas. The
+   * clients this fixture hands out authenticate with it; {@link #valkeyCli} does not, so a test
+   * can pass {@code -a} itself or leave it off to see what an anonymous caller gets.
+   */
+  static ValkeyReplication withPassword(final String password, final int numReplicas) {
+    if (password.isEmpty()) {
+      // An empty requirepass is no password at all, which would make an authentication test vacuous.
+      throw new IllegalArgumentException("password must not be empty");
+    }
+    return new ValkeyReplication(ValkeyImage.DEFAULT_VALKEY_IMAGE, numReplicas, List.of(), password);
   }
 
   /**
@@ -137,7 +159,7 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
    * clear error.
    */
   static ValkeyReplication withImage(final DockerImageName image, final int numReplicas) {
-    return new ValkeyReplication(image, numReplicas, List.of());
+    return new ValkeyReplication(image, numReplicas, List.of(), null);
   }
 
   /**
@@ -160,7 +182,7 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
       throw new IllegalArgumentException("at least one zone is needed, for the primary");
     }
     return new ValkeyReplication(ValkeyImage.DEFAULT_VALKEY_IMAGE,
-        availabilityZones.size() - 1, List.copyOf(availabilityZones));
+        availabilityZones.size() - 1, List.copyOf(availabilityZones), null);
   }
 
   @Override
@@ -213,6 +235,9 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
         // may go.
         command.addAll(List.of("--availability-zone", availabilityZones.get(i)));
       }
+      if (password != null) {
+        command.addAll(List.of("--requirepass", password));
+      }
       GenericContainer<?> container = new GenericContainer<>(image)
           .withNetwork(network)
           .withExposedPorts(VALKEY_PORT)
@@ -226,6 +251,9 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
       } else {
         // Replicate from the primary's in-network address, not its host-mapped port.
         command.addAll(List.of("--replicaof", PRIMARY_ALIAS, String.valueOf(VALKEY_PORT)));
+        if (password != null) {
+          command.addAll(List.of("--masterauth", password));
+        }
         // Do not hand out the replica until it has finished its initial sync.
         container = container.waitingFor(Wait.forLogMessage(".*REPLICA sync: Finished with success.*\\n", 1));
       }
@@ -252,6 +280,15 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
       primaryClient = newClient(ReadFrom.PRIMARY, null, primary());
     }
     return primaryClient;
+  }
+
+  /**
+   * A new client to the primary presenting {@code clientPassword} (or none, when null), rather
+   * than the fixture's own. For asserting what the server does with credentials it should refuse.
+   * Closed with the other clients.
+   */
+  GlideClient primaryClientWithPassword(final @Nullable String clientPassword) throws Exception {
+    return newClient(ReadFrom.PRIMARY, null, clientPassword, primary());
   }
 
   /**
@@ -304,13 +341,23 @@ final class ValkeyReplication implements BeforeAllCallback, AfterAllCallback {
    */
   private GlideClient newClient(final ReadFrom readFrom, final @Nullable String clientAz,
       final GenericContainer<?>... targets) throws Exception {
+    return newClient(readFrom, clientAz, password, targets);
+  }
+
+  private GlideClient newClient(final ReadFrom readFrom, final @Nullable String clientAz,
+      final @Nullable String clientPassword, final GenericContainer<?>... targets) throws Exception {
     List<NodeAddress> addresses = Arrays.stream(targets)
         .map(c -> NodeAddress.builder().host(c.getHost()).port(c.getFirstMappedPort()).build())
         .toList();
     LOGGER.info("connecting to {} readFrom={} clientAz={}", addresses, readFrom, clientAz);
 
     BackoffStrategy backoff = BackoffStrategy.builder().numOfRetries(3).factor(2).exponentBase(10).build();
-    GlideClientConfiguration config = GlideClientConfiguration.builder()
+    GlideClientConfiguration.GlideClientConfigurationBuilder<?, ?> builder =
+        GlideClientConfiguration.builder();
+    if (clientPassword != null) {
+      builder.credentials(ServerCredentials.builder().password(clientPassword).build());
+    }
+    GlideClientConfiguration config = builder
         .addresses(addresses)
         .readFrom(readFrom)
         // Passed as-is, null included: a null zone is left out of the connection request, which

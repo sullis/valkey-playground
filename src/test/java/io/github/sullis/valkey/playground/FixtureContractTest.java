@@ -30,6 +30,14 @@ public class FixtureContractTest {
         .withMessageContaining("at least 3 shards");
   }
 
+  /** An empty {@code requirepass} means no password, which would make an authentication test vacuous. */
+  @Test
+  void serversCannotBeDeclaredWithAnEmptyPassword() {
+    assertThatExceptionOfType(IllegalArgumentException.class)
+        .isThrownBy(() -> ValkeyReplication.withPassword("", 1))
+        .withMessageContaining("must not be empty");
+  }
+
   /** The first zone is the primary's, so an empty list describes a set with no nodes in it. */
   @Test
   void serversCannotBeDeclaredWithNoAvailabilityZones() {
