@@ -164,6 +164,10 @@ and call `flushKeyspace()` first in a test that asserts over the whole keyspace,
 - [memory efficiency in Valkey 8](https://valkey.io/blog/valkey-memory-efficiency-8-0/)
 - [valkey glide 1.2](https://aws.amazon.com/about-aws/whats-new/2024/11/valkey-glide-1-2-features-valkey-8-0-az-awareness/)
 
+## Videos
+
+- [AWS re:Invent session](https://www.youtube.com/watch?v=jxmN7MwsPXY)
+
 ## License
 
 [Apache License 2.0](LICENSE)
