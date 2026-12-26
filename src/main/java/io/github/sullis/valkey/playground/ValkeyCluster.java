@@ -35,11 +35,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * replication stream. What this one adds is hash slots, {@code CLUSTER} membership, and
  * per-command routing.
  *
- * <p>A test class that wants one version owns one of these as a static field annotated
- * {@code @RegisterExtension}, which leaves the lifecycle to JUnit. A class parameterized over
- * versions calls {@link #start()} and {@link #close()} from its own invocation hooks instead,
- * because a static extension field is set up once, before any parameter exists. Both shapes work
- * the same way for {@link ValkeyReplication}.
+ * <p>Test classes typically obtain a cluster through {@link ValkeyClusterTest} (backed by
+ * {@link ValkeyClusterExtension}), which manages one cluster per requested Valkey version via
+ * JUnit's {@code @ClassTemplate} lifecycle. A test can also own one directly as a static
+ * {@code @RegisterExtension} field or drive {@link #start()} and {@link #close()} manually.
  *
  * <h2>Why every node lives in one container</h2>
  *

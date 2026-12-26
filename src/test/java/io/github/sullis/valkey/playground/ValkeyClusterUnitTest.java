@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
  * teardown whose steps throw. A passing cluster run takes none of these paths, and a real cluster
  * cannot be made to take them on demand, so none of the cases here starts a container.
  */
-public class ValkeyClusterTest {
+public class ValkeyClusterUnitTest {
   /** The bottom of the fixture's port band; see {@code MIN_BASE_PORT} in {@link ValkeyCluster}. */
   private static final int BAND_START = 20_000;
 
